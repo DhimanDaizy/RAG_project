@@ -15,10 +15,14 @@ class VectorStore:
         self.metadata = []
 
     def create_index(self, embeddings):
-        dimension = len(embeddings[0])
+        embeddings = np.asarray(embeddings, dtype="float32")
 
+        if embeddings.ndim != 2 or embeddings.shape[0] == 0:
+            raise ValueError("Cannot create a FAISS index because there are no embeddings.")
+
+        dimension = embeddings.shape[1]
         self.index = faiss.IndexFlatL2(dimension)
-        self.index.add(np.array(embeddings).astype("float32"))
+        self.index.add(embeddings)
 
     def save(self, documents):
         faiss.write_index(self.index, self.index_path)

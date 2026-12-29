@@ -1,98 +1,155 @@
-import streamlit as st
+from pathlib import Path
 
-from src.pdf_loader import PDFLoader
-from src.text_splitter import TextSplitter
+from flask import Flask, jsonify, render_template, request
+from werkzeug.utils import secure_filename
+
+from src.config import UPLOAD_DIR
 from src.embeddings import Embeddings
-from src.vector_store import VectorStore
-from src.retriever import Retriever
 from src.llm import LLM
+from src.pdf_loader import PDFLoader
+from src.retriever import Retriever
+from src.text_splitter import TextSplitter
+from src.vector_store import VectorStore
 
-st.set_page_config(page_title="RAG Chatbot", layout="wide")
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 
-st.title("📚 RAG PDF Chatbot (Groq + FAISS)")
+retriever = None
+llm = None
+active_document = None
+processing_stats = None
 
-# Session state
-if "vector_store" not in st.session_state:
-    st.session_state.vector_store = None
 
-if "retriever" not in st.session_state:
-    st.session_state.retriever = None
+@app.route("/")
+def index():
+    return render_template(
+        "index.html",
+        active_document=active_document,
+        processing_stats=processing_stats,
+    )
 
-if "llm" not in st.session_state:
-    st.session_state.llm = LLM()
 
-# -----------------------------
-# 📄 Upload PDF
-# -----------------------------
-uploaded_file = st.file_uploader("Upload PDF", type=["pdf"])
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
-if uploaded_file:
 
-    # Save file
-    file_path = f"uploaded_docs/{uploaded_file.name}"
+@app.route("/api/upload", methods=["POST"])
+def upload_document():
+    global retriever, llm, active_document, processing_stats
 
-    with open(file_path, "wb") as f:
-        f.write(uploaded_file.read())
+    uploaded_file = request.files.get("file")
+    if not uploaded_file or not uploaded_file.filename:
+        return jsonify({"error": "Please select a PDF file."}), 400
 
-    st.success("PDF uploaded successfully!")
+    if not uploaded_file.filename.lower().endswith(".pdf"):
+        return jsonify({"error": "Only PDF files are supported."}), 400
 
-    if st.button("Process PDF"):
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        safe_name = secure_filename(Path(uploaded_file.filename).name)
+        file_path = UPLOAD_DIR / safe_name
+        uploaded_file.save(file_path)
 
-        with st.spinner("Processing PDF..."):
+        docs = PDFLoader().load_pdf(str(file_path))
+        if not docs:
+            return jsonify({
+                "error": "No readable text was found. Please use a text-based PDF or OCR the document first."
+            }), 422
 
-            # Step 1: Load PDF
-            loader = PDFLoader()
-            docs = loader.load_pdf(file_path)
+        chunks = TextSplitter().split_documents(docs)
+        if not chunks:
+            return jsonify({"error": "The PDF text could not be split into sections."}), 422
 
-            # Step 2: Split
-            splitter = TextSplitter()
-            chunks = splitter.split_documents(docs)
+        vectors = Embeddings().embed_documents([doc.page_content for doc in chunks])
+        store = VectorStore()
+        store.create_index(vectors)
+        store.save(chunks)
+        store.load()
 
-            # Step 3: Embeddings
-            embedder = Embeddings()
-            texts = [doc.page_content for doc in chunks]
-            vectors = embedder.embed_documents(texts)
+        retriever = Retriever(store)
+        llm = None
+        active_document = uploaded_file.filename
+        processing_stats = {
+            "pages": len(docs),
+            "sections": len(chunks),
+            "size_mb": round(file_path.stat().st_size / (1024 * 1024), 2),
+        }
 
-            # Step 4: Vector Store
-            store = VectorStore()
-            store.create_index(vectors)
-            store.save(chunks)
-            store.load()
+        return jsonify({
+            "success": True,
+            "document": active_document,
+            "stats": processing_stats,
+        })
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
-            # Step 5: Retriever
-            retriever = Retriever(store)
 
-            # Save in session
-            st.session_state.vector_store = store
-            st.session_state.retriever = retriever
+@app.route("/api/chat", methods=["POST"])
+def chat():
+    global llm
 
-            st.success("PDF processed and indexed successfully!")
+    if retriever is None:
+        return jsonify({"error": "Please upload and process a PDF first."}), 400
 
-# -----------------------------
-# 💬 Chat Section
-# -----------------------------
-st.divider()
+    payload = request.get_json(silent=True) or {}
+    question = payload.get("question", "").strip()
+    if not question:
+        return jsonify({"error": "Please enter a question."}), 400
 
-query = st.text_input("Ask a question from the PDF")
+    try:
+        docs = retriever.get_relevant_docs(question)
+        context = retriever.build_context(docs)
 
-if st.button("Get Answer"):
+        if llm is None:
+            llm = LLM()
 
-    if st.session_state.retriever is None:
-        st.error("Please upload and process a PDF first!")
-    else:
-        with st.spinner("Thinking..."):
+        answer = llm.generate_answer(context, question)
+        sources = []
+        seen = set()
 
-            retriever = st.session_state.retriever
-            llm = st.session_state.llm
+        for doc in docs:
+            source = doc.metadata.get("source", "Unknown")
+            page = doc.metadata.get("page", "Unknown")
+            key = (source, page)
+            if key not in seen:
+                seen.add(key)
+                sources.append({"source": source, "page": page})
 
-            docs = retriever.get_relevant_docs(query)
-            context = retriever.build_context(docs)
+        return jsonify({
+            "answer": answer,
+            "sources": sources,
+        })
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
-            answer = llm.generate_answer(context, query)
 
-            st.subheader("🤖 Answer")
-            st.write(answer)
+@app.route("/api/status")
+def status():
+    return jsonify({
+        "ready": retriever is not None,
+        "document": active_document,
+        "stats": processing_stats,
+    })
 
-            st.subheader("📚 Sources")
-            for d in docs:
-                st.write(d.metadata)
+
+@app.route("/api/reset", methods=["POST"])
+def reset():
+    global retriever, llm, active_document, processing_stats
+    retriever = None
+    llm = None
+    active_document = None
+    processing_stats = None
+    return jsonify({"success": True})
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return "", 204
+
+
+if __name__ == "__main__":
+    app.run(debug=True, host="127.0.0.1", port=5000)

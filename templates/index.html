@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DocuMind AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-mark">D</div>
+                <div>
+                    <div class="brand-name">DocuMind</div>
+                    <div class="brand-subtitle">AI document workspace</div>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="section-heading">
+                    <span>Document</span>
+                    <button class="icon-button" id="resetButton" title="Clear workspace" aria-label="Clear workspace">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6M14 10v6"/></svg>
+                    </button>
+                </div>
+
+                <label class="upload-zone" id="uploadZone" for="pdfInput">
+                    <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
+                    <div class="upload-icon">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 20h14"/></svg>
+                    </div>
+                    <div>
+                        <strong id="uploadTitle">Upload PDF</strong>
+                        <span id="uploadHint">PDF, up to 25 MB</span>
+                    </div>
+                </label>
+
+                <button class="primary-button" id="processButton" disabled>
+                    <span>Process document</span>
+                </button>
+
+                <div class="document-status" id="documentStatus">
+                    <span class="status-indicator idle"></span>
+                    <div>
+                        <strong id="statusTitle">No document selected</strong>
+                        <span id="statusSubtitle">Upload a PDF to begin</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <div class="provider-avatar">G</div>
+                <div>
+                    <strong>Groq powered</strong>
+                    <span>Private document session</span>
+                </div>
+            </div>
+        </aside>
+
+        <main class="workspace">
+            <header class="topbar">
+                <div>
+                    <span class="eyebrow">DOCUMENT INTELLIGENCE</span>
+                    <h1>Ask across your documents</h1>
+                </div>
+                <div class="topbar-actions">
+                    <span class="status-pill"><span class="status-indicator ready" id="readyDot"></span><span id="readyText">Waiting for document</span></span>
+                </div>
+            </header>
+
+            <section class="metrics" id="metrics" hidden>
+                <article class="metric-card">
+                    <span>Pages</span>
+                    <strong id="pageCount">0</strong>
+                </article>
+                <article class="metric-card">
+                    <span>Sections</span>
+                    <strong id="sectionCount">0</strong>
+                </article>
+                <article class="metric-card">
+                    <span>File size</span>
+                    <strong id="fileSize">0 MB</strong>
+                </article>
+            </section>
+
+            <section class="chat-panel">
+                <div class="chat-scroll" id="chatScroll">
+                    <div class="empty-state" id="emptyState">
+                        <div class="empty-illustration">
+                            <svg viewBox="0 0 64 64" aria-hidden="true">
+                                <rect x="14" y="8" width="36" height="48" rx="6" fill="#EFECF8"/>
+                                <path d="M24 20h16M24 28h16M24 36h10" stroke="#6750A4" stroke-width="3" stroke-linecap="round"/>
+                                <circle cx="47" cy="47" r="10" fill="#6750A4"/>
+                                <path d="M44 47h6M47 44v6" stroke="white" stroke-width="2" stroke-linecap="round"/>
+                            </svg>
+                        </div>
+                        <h2>Start with a document</h2>
+                        <p>Upload a PDF, process it, then ask questions and receive answers backed by page citations.</p>
+                        <div class="suggestions" id="suggestions">
+                            <button>Summarize this document</button>
+                            <button>What are the key findings?</button>
+                            <button>List the important dates</button>
+                        </div>
+                    </div>
+                </div>
+
+                <form class="composer" id="chatForm">
+                    <div class="composer-inner">
+                        <textarea id="questionInput" rows="1" placeholder="Ask about the document..." aria-label="Question"></textarea>
+                        <button type="submit" class="send-button" id="sendButton" aria-label="Send question">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg>
+                        </button>
+                    </div>
+                    <span class="composer-note">Answers are generated only from retrieved document context.</span>
+                </form>
+            </section>
+        </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
